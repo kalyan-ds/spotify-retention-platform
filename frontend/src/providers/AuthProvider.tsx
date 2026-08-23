@@ -48,19 +48,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           auditLogger.logAuth('SESSION_EXPIRED', 'unknown', 'Viewer', 'FAILURE');
         }
       } else {
-        // Default demo access profile
-        const defaultUser: User = {
-          id: 'user-001',
-          name: 'AI Platform Administrator',
-          email: 'cai-architect@spotify.com',
-          role: 'Admin',
-          department: 'AI Platform Engineering',
-          avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'
-        };
-        setUser(defaultUser);
+        setUser(null);
+        setAccessToken(null);
       }
     } catch (err: any) {
       logger.error('Failed to initialize authentication session', err);
+      setUser(null);
+      setAccessToken(null);
       setError(err.message || 'Session initialization failed');
     } finally {
       setIsLoading(false);

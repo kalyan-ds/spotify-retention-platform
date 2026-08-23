@@ -8,84 +8,64 @@ import { LoginCredentials, AuthResponse, User, UserRole } from '../../types/auth
 import { TokenStorage } from '../../utils/tokenStorage';
 import { logger } from '../../utils/logger';
 
-const MOCK_USERS: Record<UserRole, User> = {
-  Admin: {
-    id: 'user-001',
-    name: 'AI Platform Administrator',
-    email: 'cai-architect@spotify.com',
-    role: 'Admin',
-    department: 'AI Platform Engineering',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-    lastLoginAt: new Date().toISOString()
-  },
-  Analyst: {
-    id: 'user-002',
-    name: 'Senior Retention Data Scientist',
-    email: 'data-analyst@spotify.com',
-    role: 'Analyst',
-    department: 'Customer Intelligence & Analytics',
-    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
-    lastLoginAt: new Date().toISOString()
-  },
-  Viewer: {
-    id: 'user-003',
-    name: 'Executive Leadership Viewer',
-    email: 'executive-viewer@spotify.com',
-    role: 'Viewer',
-    department: 'Executive Leadership',
-    avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
-    lastLoginAt: new Date().toISOString()
-  }
-};
-
 export class AuthService {
   public static async login(credentials: LoginCredentials): Promise<AuthResponse> {
+    const response: any = await apiClient.post('/auth/login', {
+      email: credentials.email,
+      password: credentials.password
+    });
+
+    if (!response) {
+      throw new Error('Authentication response empty from backend');
+    }
+
+    const accessToken = response.access_token || response.tokens?.accessToken || response.accessToken;
+    const refreshToken = response.refresh_token || response.tokens?.refreshToken || response.refreshToken;
+
+    if (!accessToken) {
+      throw new Error('Authentication failed: No access token returned by backend');
+    }
+
+    if (!refreshToken) {
+      throw new Error('Authentication failed: No refresh token returned by backend');
+    }
+
+    const tokens = {
+      accessToken,
+      refreshToken,
+      expiresIn: response.expires_in || response.tokens?.expiresIn || 86400
+    };
+    TokenStorage.setTokens(tokens);
+
+    // Fetch verified profile from /auth/me
+    let user: User;
     try {
-      const response = await apiClient.post<any, AuthResponse>('/auth/login', credentials);
-      if (response && response.tokens) {
-        TokenStorage.setTokens(response.tokens);
-        return response;
+      user = await this.getCurrentUser();
+    } catch {
+      if (response.user) {
+        const selectedRole: UserRole = (response.user.role as UserRole) || credentials.role || 'Admin';
+        user = {
+          id: response.user.id,
+          name: response.user.first_name ? `${response.user.first_name} ${response.user.last_name || ''}`.trim() : (response.user.name || response.user.email),
+          email: response.user.email,
+          role: selectedRole
+        };
+      } else {
+        throw new Error('Failed to retrieve verified user profile from /auth/me');
       }
-    } catch (err) {
-      logger.warn('Backend REST auth endpoint unavailable, employing enterprise demo mode.', { err });
     }
 
-    // Demo Authentication Response Fallback
-    const selectedRole: UserRole = credentials.role || 'Admin';
-    const user = { ...MOCK_USERS[selectedRole] };
-    if (credentials.email) {
-      user.email = credentials.email;
-    }
-
-    const fakePayload = {
-      sub: String(user.id),
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      exp: Math.floor(Date.now() / 1000) + 86400,
-      iat: Math.floor(Date.now() / 1000)
-    };
-    const encodedPayload = btoa(JSON.stringify(fakePayload));
-    const fakeToken = `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${encodedPayload}.mock_signature`;
-
-    const authResponse: AuthResponse = {
-      user,
-      tokens: {
-        accessToken: fakeToken,
-        refreshToken: `refresh_${fakeToken}`,
-        expiresIn: 86400
-      }
-    };
-
-    TokenStorage.setTokens(authResponse.tokens);
-    return authResponse;
+    return { user, tokens };
   }
 
   public static async logout(): Promise<void> {
+    const refreshToken = TokenStorage.getRefreshToken();
     try {
-      await apiClient.post('/auth/logout');
+      if (refreshToken) {
+        await apiClient.post('/auth/logout', { refresh_token: refreshToken });
+      }
     } catch (err) {
-      logger.warn('Logout API endpoint offline, clearing client storage.', { err });
+      logger.warn('Logout API endpoint call encountered error, clearing client storage.', { err });
     } finally {
       TokenStorage.clearTokens();
     }
@@ -94,66 +74,43 @@ export class AuthService {
   public static async refreshToken(): Promise<AuthResponse> {
     const refreshToken = TokenStorage.getRefreshToken();
     if (!refreshToken) {
-      throw new Error('No refresh token available');
+      throw new Error('No refresh token available in storage');
     }
 
-    try {
-      const response = await apiClient.post<any, AuthResponse>('/auth/refresh', { refreshToken });
-      if (response && response.tokens) {
-        TokenStorage.setTokens(response.tokens);
-        return response;
-      }
-    } catch (err) {
-      logger.warn('Refresh token REST endpoint offline.', { err });
+    const response: any = await apiClient.post('/auth/refresh', { refresh_token: refreshToken });
+    const accessToken = response?.access_token || response?.tokens?.accessToken;
+    const newRefreshToken = response?.refresh_token || response?.tokens?.refreshToken;
+
+    if (!accessToken || !newRefreshToken) {
+      TokenStorage.clearTokens();
+      throw new Error('Session refresh failed: Valid token pair not returned by backend');
     }
 
-    // Demo Refresh Token Rotation
-    const token = TokenStorage.getAccessToken();
-    if (token) {
-      const payload = TokenStorage.decodeToken(token);
-      if (payload) {
-        const user = MOCK_USERS[payload.role] || MOCK_USERS.Admin;
-        const newPayload = { ...payload, exp: Math.floor(Date.now() / 1000) + 86400 };
-        const newAccessToken = `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${btoa(JSON.stringify(newPayload))}.mock_signature`;
+    const tokens = {
+      accessToken,
+      refreshToken: newRefreshToken,
+      expiresIn: response.expires_in || 86400
+    };
+    TokenStorage.setTokens(tokens);
 
-        const authResponse: AuthResponse = {
-          user,
-          tokens: {
-            accessToken: newAccessToken,
-            refreshToken,
-            expiresIn: 86400
-          }
-        };
-        TokenStorage.setTokens(authResponse.tokens);
-        return authResponse;
-      }
-    }
-
-    throw new Error('Session refresh failed');
+    const user = await this.getCurrentUser();
+    return { user, tokens };
   }
 
   public static async getCurrentUser(): Promise<User> {
-    try {
-      const user = await apiClient.get<any, User>('/auth/me');
-      if (user && user.email) return user;
-    } catch (err) {
-      // Fall back to stored token claim decoding
+    const meResponse: any = await apiClient.get('/auth/me');
+    if (!meResponse || !meResponse.email) {
+      throw new Error('Failed to retrieve user profile from /auth/me');
     }
 
-    const token = TokenStorage.getAccessToken();
-    if (!token) {
-      throw new Error('No active access token');
-    }
+    const roleName = (meResponse.role || 'Admin') as string;
+    const formattedRole: UserRole = (roleName.toLowerCase() === 'admin' ? 'Admin' : roleName.toLowerCase() === 'analyst' ? 'Analyst' : 'Viewer');
 
-    const payload = TokenStorage.decodeToken(token);
-    if (payload && payload.role) {
-      const role = payload.role as UserRole;
-      const u = { ...MOCK_USERS[role] };
-      if (payload.email) u.email = payload.email;
-      if (payload.name) u.name = payload.name;
-      return u;
-    }
-
-    return MOCK_USERS.Admin;
+    return {
+      id: meResponse.id,
+      name: meResponse.first_name ? `${meResponse.first_name} ${meResponse.last_name || ''}`.trim() : meResponse.email,
+      email: meResponse.email,
+      role: formattedRole
+    };
   }
 }

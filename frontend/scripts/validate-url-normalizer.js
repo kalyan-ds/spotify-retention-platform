@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Standalone API URL Normalization Contract Validator
+ * Standalone API URL Normalization & Route Contract Validator
  * Spotify Premium Retention Intelligence Platform
  *
  * Executes the ACTUAL TypeScript source implementation from `src/utils/url.ts`
@@ -70,10 +70,19 @@ const testCases = [
 ];
 
 const contractEndpoints = [
-  { relative: '/predictions/summary', expected: 'https://spotify-retention-api.onrender.com/api/v1/predictions/summary' },
-  { relative: '/dashboard/summary', expected: 'https://spotify-retention-api.onrender.com/api/v1/dashboard/summary' },
   { relative: '/auth/login', expected: 'https://spotify-retention-api.onrender.com/api/v1/auth/login' },
-  { relative: '/analytics/overview', expected: 'https://spotify-retention-api.onrender.com/api/v1/analytics/overview' }
+  { relative: '/dashboard/summary', expected: 'https://spotify-retention-api.onrender.com/api/v1/dashboard/summary' },
+  { relative: '/analytics/overview', expected: 'https://spotify-retention-api.onrender.com/api/v1/analytics/overview' },
+  { relative: '/ai/models', expected: 'https://spotify-retention-api.onrender.com/api/v1/ai/models' },
+  { relative: '/ai/models/metadata', expected: 'https://spotify-retention-api.onrender.com/api/v1/ai/models/metadata' },
+  { relative: '/ai/models/versions', expected: 'https://spotify-retention-api.onrender.com/api/v1/ai/models/versions' },
+  { relative: '/ai/predictions', expected: 'https://spotify-retention-api.onrender.com/api/v1/ai/predictions' },
+  { relative: '/ai/health', expected: 'https://spotify-retention-api.onrender.com/api/v1/ai/health' },
+  { relative: '/ai/metrics', expected: 'https://spotify-retention-api.onrender.com/api/v1/ai/metrics' },
+  { relative: '/ai/latency', expected: 'https://spotify-retention-api.onrender.com/api/v1/ai/latency' },
+  { relative: '/ai/errors', expected: 'https://spotify-retention-api.onrender.com/api/v1/ai/errors' },
+  { relative: '/ai/drift', expected: 'https://spotify-retention-api.onrender.com/api/v1/ai/drift' },
+  { relative: '/retention/insights', expected: 'https://spotify-retention-api.onrender.com/api/v1/retention/insights' }
 ];
 
 console.log('--- RUNNING API BASE URL NORMALIZATION VALIDATION (SOURCE: src/utils/url.ts) ---');
@@ -92,7 +101,7 @@ for (const tc of testCases) {
   }
 }
 
-console.log('\n--- VERIFYING FULL ENDPOINT ROUTE CONTRACTS ---');
+console.log('\n--- VERIFYING CANONICAL ENDPOINT ROUTE CONTRACTS ---');
 const prodBase = normalizeApiBaseUrl('https://spotify-retention-api.onrender.com');
 for (const ep of contractEndpoints) {
   const fullUrl = `${prodBase}${ep.relative}`;
@@ -104,6 +113,43 @@ for (const ep of contractEndpoints) {
   } catch (err) {
     console.error(`  ✗ FAIL: ${ep.relative} -> expected "${ep.expected}", got "${fullUrl}" (${err.message})`);
     failedCount++;
+  }
+}
+
+console.log('\n--- VERIFYING DATA-INTEGRITY & ABSENCE OF SYNTHETIC FALLBACKS ---');
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+const servicesDir = path.resolve(process.cwd(), 'src/services/api');
+const forbiddenLiterals = [
+  '$4.9k',
+  '97.6%',
+  '2.4%',
+  '91.2%',
+  '+8.4%',
+  '+12.5%',
+  'XGBoost Churn',
+  'LightGBM Engagement',
+  'Survival Analysis',
+  'mock_signature',
+  'refresh_${',
+  'MOCK_USERS'
+];
+
+if (fs.existsSync(servicesDir)) {
+  const serviceFiles = fs.readdirSync(servicesDir).filter(f => f.endsWith('.ts'));
+  for (const file of serviceFiles) {
+    const content = fs.readFileSync(path.join(servicesDir, file), 'utf8');
+    for (const forbidden of forbiddenLiterals) {
+      try {
+        assert(!content.includes(forbidden), `Found forbidden synthetic literal "${forbidden}" in ${file}`);
+        passedCount++;
+      } catch (err) {
+        console.error(`  ✗ FAIL: ${file} contains synthetic value "${forbidden}" (${err.message})`);
+        failedCount++;
+      }
+    }
+    console.log(`  ✓ PASS: ${file} verified free of fabricated business fallbacks`);
   }
 }
 

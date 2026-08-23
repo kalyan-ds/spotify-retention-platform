@@ -16,9 +16,9 @@ export const Login: React.FC = () => {
   const emailInputRef = useRef<HTMLInputElement>(null);
 
   // Remember me initial state
-  const savedEmail = localStorage.getItem(REMEMBERED_EMAIL_KEY) || 'cai-architect@spotify.com';
+  const savedEmail = localStorage.getItem(REMEMBERED_EMAIL_KEY) || '';
   const [email, setEmail] = useState(savedEmail);
-  const [password, setPassword] = useState('••••••••••••');
+  const [password, setPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<UserRole>('Admin');
   const [rememberMe, setRememberMe] = useState(!!localStorage.getItem(REMEMBERED_EMAIL_KEY));
   const [showPassword, setShowPassword] = useState(false);
