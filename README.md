@@ -21,11 +21,16 @@
 
 ---
 
-## 💡 Executive Value Proposition
+## How a prediction works
 
-Machine learning models often remain trapped in exploratory data science notebooks, disconnected from interactive operational tools. Turning a trained classification algorithm into a reliable business asset requires robust full-stack engineering: schema-validated REST APIs, state management, asynchronous caching, secure authentication, relational persistence, and explainable AI visualizations.
+The React dashboard sends subscriber activity to a FastAPI endpoint. XGBoost estimates churn risk, and TreeSHAP shows which features moved the score up or down. The model registry tracks versions, and the monitoring dashboard shows changes in input distributions.
 
-The platform bridges machine-learning inference with a modern full-stack application by combining predictive scoring, TreeSHAP explainability, FastAPI APIs, JWT/RBAC security, MySQL persistence, and operational dashboards. The result is a locally reproducible full-stack AI application demonstrating how predictive intelligence is served, secured, and visualized.
+| Explore | What to look for |
+| --- | --- |
+| [Dashboard](frontend/src/) | Follow a subscriber from risk score to suggested action. |
+| [API routes](backend/app/api/) | Trace prediction requests and responses. |
+| [Model code](backend/app/ml/) | Inspect how the service loads and applies model artifacts. |
+| [Local setup](#-quick-start) | Run the application on your machine. |
 
 ---
 
